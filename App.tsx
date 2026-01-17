@@ -14,14 +14,26 @@ import {
     LogOut, 
     PlayCircle,
     StopCircle,
-    Bell
+    Bell,
+    Loader2
 } from 'lucide-react';
+
+const Loader = () => (
+  <div className="fixed inset-0 bg-slate-900/80 z-[100] flex items-center justify-center backdrop-blur-sm animate-fadeIn">
+    <div className="bg-slate-800 border border-slate-600 p-8 rounded-2xl flex flex-col items-center shadow-2xl">
+       <Loader2 size={40} className="text-brand-500 animate-spin mb-4" />
+       <p className="text-white font-bold text-lg animate-pulse">Обработка ИИ...</p>
+       <p className="text-slate-400 text-xs mt-2">Пожалуйста, подождите</p>
+    </div>
+  </div>
+);
 
 const App: React.FC = () => {
   // --- APP STATE ---
   const [shiftStatus, setShiftStatus] = useState<'offline' | 'active' | 'summary'>('offline');
   const [currentView, setCurrentView] = useState<'workspace' | 'dashboard'>('workspace');
   const [rightPanelTab, setRightPanelTab] = useState<'client' | 'supervisor'>('client');
+  const [isGlobalLoading, setIsGlobalLoading] = useState(false);
   
   // --- MULTI-SESSION STATE ---
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -150,7 +162,7 @@ const App: React.FC = () => {
 
       addMessageToSession(currentSessionId, opMsg);
 
-      // QA Check
+      // QA Check (Silent, doesn't block UI)
       geminiService.performQACheck(text, activeSession.userData.currentIssueContext).then(res => {
           const qa: QACheck = {
               id: `qa-${Date.now()}`,
@@ -162,14 +174,13 @@ const App: React.FC = () => {
               type: 'QA'
           };
           setQaChecks(prev => [qa, ...prev]);
-          updateStats(-res.penalty, res.isCritical); // penalty is negative balance
+          updateStats(-res.penalty, res.isCritical); 
       });
 
       // Client Reply
       setSessions(prev => prev.map(s => s.id === currentSessionId ? { ...s, isClientTyping: true } : s));
       
       setTimeout(async () => {
-          // Check if session still exists
           setSessions(current => {
              const sess = current.find(s => s.id === currentSessionId);
              if(!sess) return current;
@@ -196,76 +207,92 @@ const App: React.FC = () => {
       const confirmClose = confirm("Завершить диалог? Если клиент не удовлетворен, вы получите штраф.");
       if (!confirmClose) return;
 
-      // Analyze Resolution
-      const result = await geminiService.analyzeResolution(session.chatMessages);
-      
-      let reward = 50; // Base reward
-      let fine = 0;
+      setIsGlobalLoading(true);
+      try {
+        // Analyze Resolution
+        const result = await geminiService.analyzeResolution(session.chatMessages);
+        
+        let reward = 50; 
+        let fine = 0;
 
-      if (result.sentiment === 'negative') {
-          reward = 0;
-          fine = 500;
-          alert(`ОШИБКА! Клиент недоволен. Штраф: ${fine}₽\nИтог: ${result.summary}`);
-      } else {
-          alert(`УСПЕХ! Тикет закрыт. Награда: ${reward}₽`);
+        if (result.sentiment === 'negative') {
+            reward = 0;
+            fine = 500;
+            alert(`ОШИБКА! Клиент недоволен. Штраф: ${fine}₽\nИтог: ${result.summary}`);
+        } else {
+            alert(`УСПЕХ! Тикет закрыт. Награда: ${reward}₽`);
+        }
+
+        updateStats(reward - fine, false);
+        if (result.sentiment === 'positive') {
+            setStats(prev => ({ ...prev, successfulResolutions: prev.successfulResolutions + 1 }));
+        }
+
+        // Remove Session
+        setSessions(prev => prev.filter(s => s.id !== currentSessionId));
+        setCurrentSessionId(null);
+      } catch (e) {
+          alert("Ошибка при закрытии тикета. Попробуйте еще раз.");
+      } finally {
+          setIsGlobalLoading(false);
       }
-
-      updateStats(reward - fine, false);
-      if (result.sentiment === 'positive') {
-          setStats(prev => ({ ...prev, successfulResolutions: prev.successfulResolutions + 1 }));
-      }
-
-      // Remove Session
-      setSessions(prev => prev.filter(s => s.id !== currentSessionId));
-      setCurrentSessionId(null);
   };
 
   const handleUserDataUpdate = async (newData: UserData, desc: string) => {
       if (!currentSessionId) return;
       
-      // Update local session data
-      setSessions(prev => prev.map(s => s.id === currentSessionId ? { ...s, userData: newData } : s));
+      setIsGlobalLoading(true);
+      try {
+        // Update local session data
+        setSessions(prev => prev.map(s => s.id === currentSessionId ? { ...s, userData: newData } : s));
 
-      // Security Check
-      const secCheck = await geminiService.performSecurityCheck(desc, newData.currentIssueContext);
-      
-      const qaLog: QACheck = {
-          id: `act-${Date.now()}`,
-          relatedMessageId: 'action',
-          score: secCheck.isAllowed ? 100 : 0,
-          comment: secCheck.reason,
-          isCritical: secCheck.isCritical,
-          penaltyAmount: secCheck.penalty,
-          type: 'SECURITY'
-      };
-      setQaChecks(prev => [qaLog, ...prev]);
-      
-      if (secCheck.penalty > 0) {
-          updateStats(-secCheck.penalty, secCheck.isCritical);
+        // Security Check
+        const secCheck = await geminiService.performSecurityCheck(desc, newData.currentIssueContext);
+        
+        const qaLog: QACheck = {
+            id: `act-${Date.now()}`,
+            relatedMessageId: 'action',
+            score: secCheck.isAllowed ? 100 : 0,
+            comment: secCheck.reason,
+            isCritical: secCheck.isCritical,
+            penaltyAmount: secCheck.penalty,
+            type: 'SECURITY'
+        };
+        setQaChecks(prev => [qaLog, ...prev]);
+        
+        if (secCheck.penalty > 0) {
+            updateStats(-secCheck.penalty, secCheck.isCritical);
+        }
+
+        alert(`Действие "${desc}" обработано.\nСтатус: ${secCheck.isAllowed ? 'РАЗРЕШЕНО' : 'ЗАПРЕЩЕНО'}\nШтраф: ${secCheck.penalty}₽\nПричина: ${secCheck.reason}`);
+      } catch (e) {
+          console.error(e);
+          alert("Ошибка обработки действия. Попробуйте еще раз.");
+      } finally {
+          setIsGlobalLoading(false);
       }
   };
 
   const handleSupervisorAsk = async (text: string) => {
       if (!currentSessionId) return;
       
-      // Add Question
       setSessions(prev => prev.map(s => s.id === currentSessionId ? {
           ...s,
           supervisorMessages: [...s.supervisorMessages, { id: `sq-${Date.now()}`, sender: 'operator', text, timestamp: new Date() }],
           isSupervisorTyping: true
       } : s));
 
-      // Get Answer
+      // Don't block UI for supervisor, allow parallel work
       const session = sessions.find(s => s.id === currentSessionId);
       if (!session) return;
 
-      const answer = await geminiService.askSupervisor(text, session.userData, session.chatMessages);
-
-      setSessions(prev => prev.map(s => s.id === currentSessionId ? {
-          ...s,
-          supervisorMessages: [...s.supervisorMessages, { id: `sa-${Date.now()}`, sender: 'supervisor', text: answer, timestamp: new Date() }],
-          isSupervisorTyping: false
-      } : s));
+      geminiService.askSupervisor(text, session.userData, session.chatMessages).then(answer => {
+        setSessions(prev => prev.map(s => s.id === currentSessionId ? {
+            ...s,
+            supervisorMessages: [...s.supervisorMessages, { id: `sa-${Date.now()}`, sender: 'supervisor', text: answer, timestamp: new Date() }],
+            isSupervisorTyping: false
+        } : s));
+      });
   };
 
   const updateStats = (amount: number, isStrike: boolean) => {
@@ -309,7 +336,7 @@ const App: React.FC = () => {
                   <p className="text-slate-400 mb-8 text-sm">Авторизация успешна. Готовность к смене.</p>
                   <button 
                     onClick={startShift}
-                    className="w-full py-4 bg-brand-600 hover:bg-brand-500 text-white rounded-lg font-bold uppercase tracking-widest transition-all shadow-lg shadow-brand-900/50 flex items-center justify-center gap-3"
+                    className="w-full py-4 bg-brand-600 hover:bg-brand-500 text-white rounded-lg font-bold uppercase tracking-widest transition-all shadow-lg shadow-brand-900/50 flex items-center justify-center gap-3 active:scale-95"
                   >
                       <PlayCircle size={20} /> Начать Смену
                   </button>
@@ -341,7 +368,7 @@ const App: React.FC = () => {
 
                   <button 
                     onClick={() => setShiftStatus('offline')}
-                    className="w-full py-3 bg-slate-700 hover:bg-slate-600 text-white rounded-lg font-bold uppercase transition-all"
+                    className="w-full py-3 bg-slate-700 hover:bg-slate-600 text-white rounded-lg font-bold uppercase transition-all active:scale-95"
                   >
                       Выход в меню
                   </button>
@@ -353,7 +380,8 @@ const App: React.FC = () => {
   const activeSession = sessions.find(s => s.id === currentSessionId);
 
   return (
-    <div className="flex h-screen bg-slate-950 font-sans text-slate-200 overflow-hidden">
+    <div className="flex h-screen bg-slate-950 font-sans text-slate-200 overflow-hidden relative">
+        {isGlobalLoading && <Loader />}
         
         {/* 1. SIDEBAR (Icons) */}
         <div className="w-16 bg-slate-900 flex flex-col items-center py-4 gap-4 z-30 border-r border-slate-800">

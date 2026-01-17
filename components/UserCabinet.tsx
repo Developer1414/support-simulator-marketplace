@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { UserData, Order, UserSegment, OrderStatus } from '../types';
-import { Save, X, Edit2, Ban, ShieldAlert, CreditCard, Activity, Smartphone, Users, FileText, Lock, Copy, Check } from 'lucide-react';
+import { Save, X, Edit2, Ban, ShieldAlert, CreditCard, Activity, Smartphone, Users, FileText, Lock, Copy, Check, Download } from 'lucide-react';
 
 interface UserCabinetProps {
   userData: UserData;
@@ -22,7 +22,7 @@ const Field: React.FC<{ label: string; value: string | number | boolean; classNa
       <span className="text-[10px] text-slate-500 uppercase font-bold tracking-wider mb-1">{label}</span>
       <button 
         onClick={handleCopy}
-        className="text-left text-sm text-slate-200 font-mono bg-slate-900 border border-slate-700 px-3 py-1.5 rounded truncate block hover:border-slate-500 hover:bg-slate-800 transition-all cursor-copy select-all group relative active:scale-[0.99]"
+        className="text-left w-full text-sm text-slate-200 font-mono bg-slate-900 border border-slate-700 px-3 py-1.5 rounded truncate block hover:border-slate-500 hover:bg-slate-800 transition-all cursor-copy select-all group relative active:scale-[0.99]"
       >
         {value === true ? 'ДА' : value === false ? 'НЕТ' : value || '—'}
         {copied && (
@@ -46,11 +46,38 @@ const UserCabinet: React.FC<UserCabinetProps> = ({ userData, onUpdateData }) => 
   };
 
   const handleAction = (name: string, isCritical = false) => {
-      const reason = prompt(`Основание для действия "${name}":`);
-      if(reason) {
+      // Prompt user for reason
+      const reason = prompt(`Введите основание для действия "${name}":`);
+      
+      if (reason !== null && reason.trim() !== "") {
+          // If confirmed, trigger update which will trigger Security Check in App.tsx
           onUpdateData(userData, `${name}. Основание: ${reason}`);
       }
   };
+
+  const handleDownloadLogs = () => {
+      if (!userData.systemLogs || userData.systemLogs.length === 0) {
+          alert("Логов нет.");
+          return;
+      }
+      
+      const content = userData.systemLogs.map(l => `[${l.date}] ${l.action} - IP: ${l.ip} - Device: ${l.device}`).join("\n");
+      const blob = new Blob([content], { type: 'text/plain;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      
+      const link = document.createElement("a");
+      link.setAttribute("href", url);
+      link.setAttribute("download", `logs_${userData.id}.txt`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      
+      // Also log this action
+      onUpdateData(userData, "Выгрузка логов. Основание: Запрос оператора");
+  };
+
+  // Safe slicing helper
+  const safeSlice = (str: string | undefined, len: number) => (str || '').slice(0, len);
 
   return (
     <div className="flex flex-col h-full bg-slate-800 text-slate-200 font-sans text-sm border-r border-slate-700">
@@ -64,7 +91,7 @@ const UserCabinet: React.FC<UserCabinetProps> = ({ userData, onUpdateData }) => 
             }`}>
                 {userData.segment}
             </span>
-            <span className="text-xs font-mono text-slate-500">ID: {(userData.id || '').slice(0,8)}</span>
+            <span className="text-xs font-mono text-slate-500">ID: {safeSlice(userData.id, 8)}</span>
         </div>
         <div className="flex gap-2">
             {!isEditing && (
@@ -183,7 +210,7 @@ const UserCabinet: React.FC<UserCabinetProps> = ({ userData, onUpdateData }) => 
                     <Field label="Reg IP" value={userData.registrationIp} />
                     <Field label="Last IP" value={userData.lastLoginIp} />
                     <Field label="Device ID" value={userData.deviceType} />
-                    <Field label="User Agent" value={(userData.userAgent || '').slice(0, 30) + '...'} />
+                    <Field label="User Agent" value={safeSlice(userData.userAgent, 30) + '...'} />
                  </div>
                  
                  <div className="p-3 bg-slate-900 rounded border border-slate-700">
@@ -220,8 +247,8 @@ const UserCabinet: React.FC<UserCabinetProps> = ({ userData, onUpdateData }) => 
                          <div className="text-[10px] text-slate-500 truncate">{log.device}</div>
                      </div>
                  ))}
-                 <button onClick={() => handleAction("Выгрузка логов")} className="w-full mt-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-300 rounded text-xs font-bold transition-all flex items-center justify-center gap-2 active:scale-95">
-                     <FileText size={14} /> Скачать полный лог (CSV)
+                 <button onClick={handleDownloadLogs} className="w-full mt-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-300 rounded text-xs font-bold transition-all flex items-center justify-center gap-2 active:scale-95">
+                     <Download size={14} /> Скачать полный лог (TXT)
                  </button>
              </div>
         )}

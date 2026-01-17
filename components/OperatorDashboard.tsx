@@ -1,6 +1,6 @@
 import React from 'react';
 import { OperatorStats, WalletTransaction } from '../types';
-import { TrendingUp, DollarSign, AlertTriangle, ShieldCheck, Wallet, ArrowUpRight, ArrowDownRight } from 'lucide-react';
+import { TrendingUp, DollarSign, AlertTriangle, ShieldCheck, Wallet, ArrowUpRight, ArrowDownRight, Download } from 'lucide-react';
 
 interface OperatorDashboardProps {
   stats: OperatorStats;
@@ -9,9 +9,44 @@ interface OperatorDashboardProps {
 }
 
 const OperatorDashboard: React.FC<OperatorDashboardProps> = ({ stats, transactions, onWithdraw }) => {
+  
   const handleDownloadReport = () => {
-    alert("Выписка за смену успешно сформирована и отправлена на вашу почту.");
+    const safeTransactions = transactions || [];
+    if (safeTransactions.length === 0) {
+        alert("Нет данных для выписки.");
+        return;
+    }
+
+    const headers = "ID,Date,Type,Amount,Description\n";
+    const rows = safeTransactions.map(t => 
+        `${t.id},${t.date.toISOString()},${t.type},${t.amount},${t.description}`
+    ).join("\n");
+    
+    const csvContent = headers + rows;
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute("download", `statement_${new Date().toISOString().slice(0,10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
+
+  const handleWithdrawClick = () => {
+      if(stats.balance <= 0) {
+        alert("Недостаточно средств для вывода.");
+        return;
+      }
+      const confirmWithdraw = confirm(`Вы подтверждаете вывод средств в размере ${stats.balance.toFixed(2)}₽?`);
+      if(confirmWithdraw) {
+          onWithdraw();
+          alert("Заявка на вывод создана. Средства поступят в течение 24 часов.");
+      }
+  };
+
+  const safeTransactions = transactions || [];
 
   return (
     <div className="h-full bg-slate-900 p-6 overflow-y-auto custom-scrollbar">
@@ -28,9 +63,9 @@ const OperatorDashboard: React.FC<OperatorDashboardProps> = ({ stats, transactio
              <span className="text-3xl font-mono font-bold text-emerald-400">₽{stats.balance.toFixed(2)}</span>
           </div>
           <button 
-             onClick={onWithdraw}
+             onClick={handleWithdrawClick}
              disabled={stats.balance <= 0}
-             className="mt-4 w-full py-2 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 disabled:text-slate-500 text-white rounded-lg text-sm font-bold transition-all shadow-lg shadow-emerald-900/20 active:scale-95"
+             className="mt-4 w-full py-2 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 disabled:text-slate-500 text-white rounded-lg text-sm font-bold transition-all shadow-lg shadow-emerald-900/20 active:scale-95 flex items-center justify-center gap-2"
           >
              ВЫВЕСТИ СРЕДСТВА
           </button>
@@ -71,16 +106,16 @@ const OperatorDashboard: React.FC<OperatorDashboardProps> = ({ stats, transactio
             <h3 className="font-bold text-white">История операций</h3>
             <button 
                 onClick={handleDownloadReport}
-                className="text-xs text-brand-400 hover:text-brand-300 hover:underline active:text-brand-200 transition-colors"
+                className="flex items-center gap-1 text-xs text-brand-400 hover:text-brand-300 hover:underline active:text-brand-200 transition-colors"
             >
-                Скачать выписку
+                <Download size={12} /> Скачать выписку (CSV)
             </button>
          </div>
          <div className="divide-y divide-slate-700">
-            {transactions?.length === 0 && (
+            {safeTransactions.length === 0 && (
                 <div className="p-8 text-center text-slate-500 text-sm">История транзакций пуста</div>
             )}
-            {transactions?.slice().reverse().map(tx => (
+            {safeTransactions.slice().reverse().map(tx => (
                <div key={tx.id} className="p-4 flex justify-between items-center hover:bg-slate-700/30 transition-colors">
                   <div className="flex items-center gap-3">
                      <div className={`p-2 rounded-full ${

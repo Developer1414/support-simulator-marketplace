@@ -103,12 +103,14 @@ export const generateClientResponse = async (
 ): Promise<string> => {
   const ai = getAiClient();
   const model = "gemini-3-flash-preview";
+  
+  const history = chatHistory || [];
 
   const context = `
     Роль: Клиент ${userData.name}.
     Проблема: ${userData.currentIssueContext}.
     Сегмент: ${userData.segment}.
-    История: ${JSON.stringify(chatHistory.slice(-5))}
+    История: ${JSON.stringify(history.slice(-5))}
     
     Отвечай кратко, по-русски. Если проблема решена - скажи спасибо. Если нет - требуй решения.
   `;
@@ -124,22 +126,21 @@ export const askSupervisor = async (
   ): Promise<string> => {
     const ai = getAiClient();
     const model = "gemini-3-flash-preview";
-  
+    
     const prompt = `
       Роль: Строгий Супервайзер поддержки (Internal Support).
       Контекст проблемы клиента: ${userData.currentIssueContext}.
       Вопрос оператора: ${query}.
       
       ИНСТРУКЦИЯ:
-      1. Отвечай СТРОГО ОБЫЧНЫМ ТЕКСТОМ.
-      2. ЗАПРЕЩЕНО использовать Markdown (никаких **, #, *).
-      3. Отвечай кратко и сухо (максимум 2-3 коротких предложения).
-      4. Не пиши "в кучу", используй новую строку для разделения мыслей.
-      5. Ссылайся на выдуманные регламенты (например "Регламент 4.2").
+      1. Отвечай СТРОГО ОБЫЧНЫМ ТЕКСТОМ (Plain Text).
+      2. НИКАКОГО MARKDOWN (NO **, NO #, NO *).
+      3. Максимум 15 слов. Отвечай сухо и по делу.
+      4. Не пиши "в кучу", используй 1 перенос строки, если очень надо.
+      5. Не используй списки.
       
-      Пример ответа:
-      В данном случае отказ. Согласно пункту 5.1 мы не компенсируем это.
-      Предложите клиенту промокод на 200 рублей.
+      Пример:
+      Отказывайте в компенсации. Клиент нарушил правила.
     `;
   
     const response = await ai.models.generateContent({ model, contents: prompt });
@@ -206,9 +207,11 @@ export const analyzeResolution = async (
     const ai = getAiClient();
     const model = "gemini-3-flash-preview";
     
+    const history = chatHistory || [];
+    
     const prompt = `
       Проанализируй конец диалога. Доволен ли клиент? Решена ли проблема?
-      История: ${JSON.stringify(chatHistory.slice(-10))}
+      История: ${JSON.stringify(history.slice(-10))}
       
       Верни JSON: { "resolved": boolean, "sentiment": "positive"|"neutral"|"negative", "summary": "Итог 1 фразой" }
     `;
