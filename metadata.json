@@ -1,0 +1,5 @@
+{
+  "name": "Marketplace Support Simulator",
+  "description": "A fully AI-driven simulator for a marketplace support operator. Features dynamic user data generation, AI customer chat, automated QA grading, and economic economy simulations.",
+  "requestFramePermissions": []
+}
